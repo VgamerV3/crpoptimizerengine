@@ -28,7 +28,7 @@ public final class PackReloadKeepalive {
         if (keepaliveThread != null && keepaliveThread.isAlive()) {
             return;
         }
-        Thread t = new Thread(PackReloadKeepalive::runLoop, "crpengine-keepalive");
+        Thread t = new Thread(PackReloadKeepalive::runLoop, "crpoptimizerengine-keepalive");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY + 1);
         keepaliveThread = t;

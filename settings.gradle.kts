@@ -9,4 +9,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = "crpengine"
+rootProject.name = "crpoptimizerengine"

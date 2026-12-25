@@ -1,14 +1,15 @@
 {
   "schemaVersion": 1,
-  "id": "crpengine",
+  "id": "crpoptimizerengine",
   "version": "${version}",
-  "name": "Cartier RP Engine",
-  "description": "Clean-room Fabric 26.3 performance, streaming pack/atlas/model/shader engine, and Netty keepalive mod for Cartier RP.",
+  "name": "CRP Optimizer Engine",
+  "description": "Clean-room Fabric 26.3 client performance engine replacing legacy crppackoptimizer for Cartier RP. Zero bundled pack assets.",
   "authors": [
     "Cartier RP"
   ],
   "contact": {
-    "homepage": "https://cartier-rp.com"
+    "homepage": "https://cartier-rp.com",
+    "sources": "https://github.com/VgamerV3/crpoptimizerengine"
   },
   "license": "All-Rights-Reserved",
   "environment": "client",
@@ -18,13 +19,17 @@
     ]
   },
   "mixins": [
-    "crpengine.mixins.json"
+    "crpoptimizerengine.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "breaks": {
+    "crppackoptimizer": "*",
+    "crpengine": "*"
   },
   "suggests": {
     "sodium": "*",

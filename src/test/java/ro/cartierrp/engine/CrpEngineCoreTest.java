@@ -39,7 +39,7 @@ class CrpEngineCoreTest {
         Path cfgDir = tmp.resolve("config");
         Files.createDirectories(cfgDir);
         Files.writeString(
-                cfgDir.resolve("crpengine.json"),
+                cfgDir.resolve("crpoptimizerengine.json"),
                 """
                 {
                   "mobileLowRamMode": true,
@@ -63,7 +63,7 @@ class CrpEngineCoreTest {
         Path desktopDir = tmp.resolve("desktop");
         Files.createDirectories(desktopDir.resolve("config"));
         Files.writeString(
-                desktopDir.resolve("config/crpengine.json"),
+                desktopDir.resolve("config/crpoptimizerengine.json"),
                 """
                 {
                   "mobileLowRamMode": false,
@@ -77,6 +77,40 @@ class CrpEngineCoreTest {
         assertEquals(16384, StreamingAtlasStitcher.effectiveMaxAtlasSize(16384, desk));
         assertEquals(1, EngineConfig.computeDefaultWorkers(false, 4096, 1280, 4));
         assertEquals(1, EngineConfig.computeDefaultWorkers(true, 12288, 4096, 8));
+
+        // Legacy crpengine.json migration fallback
+        Path legacyEngineDir = tmp.resolve("legacy-engine");
+        Files.createDirectories(legacyEngineDir.resolve("config"));
+        Files.writeString(
+                legacyEngineDir.resolve("config/crpengine.json"),
+                """
+                {
+                  "mobileLowRamMode": true,
+                  "maxAtlasSize": 4096,
+                  "workerThreads": 1,
+                  "streamerMode": true
+                }
+                """,
+                StandardCharsets.UTF_8);
+        EngineConfig legacyEngine = EngineConfig.load(legacyEngineDir);
+        assertTrue(legacyEngine.mobileLowRamMode());
+        assertTrue(legacyEngine.streamerMode());
+        assertTrue(Files.isRegularFile(legacyEngineDir.resolve("config/crpoptimizerengine.json")));
+
+        // Legacy crppackoptimizer.json streamerMode migration fallback
+        Path legacyPackDir = tmp.resolve("legacy-pack");
+        Files.createDirectories(legacyPackDir.resolve("config"));
+        Files.writeString(
+                legacyPackDir.resolve("config/crppackoptimizer.json"),
+                """
+                {
+                  "streamerMode": true
+                }
+                """,
+                StandardCharsets.UTF_8);
+        EngineConfig legacyPack = EngineConfig.load(legacyPackDir);
+        assertTrue(legacyPack.streamerMode());
+        assertTrue(Files.isRegularFile(legacyPackDir.resolve("config/crpoptimizerengine.json")));
     }
 
     @Test

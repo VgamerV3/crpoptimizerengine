@@ -17,8 +17,8 @@ import ro.cartierrp.engine.shader.AdaptiveShaderCompiler;
  * Zero bundled Cartier RP pack assets; zero PackForge code.
  */
 public final class CrpEngineClient implements ClientModInitializer {
-    public static final String MOD_ID = "crpengine";
-    public static final Logger LOGGER = LoggerFactory.getLogger("CRPEngine");
+    public static final String MOD_ID = "crpoptimizerengine";
+    public static final Logger LOGGER = LoggerFactory.getLogger("CRPOptimizerEngine");
 
     private static volatile EngineConfig config;
 
@@ -41,7 +41,7 @@ public final class CrpEngineClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> RuntimeOptimizer.nextFrame());
 
         LOGGER.info(
-                "Cartier RP Engine initialized (mobileLowRam={}, maxAtlasSize={}, workers={}, budgetMiB={}, streamerMode={})",
+                "CRP Optimizer Engine initialized (mobileLowRam={}, maxAtlasSize={}, workers={}, budgetMiB={}, streamerMode={})",
                 cfg.mobileLowRamMode(),
                 cfg.maxAtlasSize(),
                 cfg.workerThreads(),

@@ -14,8 +14,8 @@ import java.util.Locale;
 /**
  * Clean-room runtime configuration for {@code ro.cartierrp.engine}.
  *
- * <p>Precedence: JVM system properties ({@code -Dcrp.engine.*}) &gt; {@code config/crpengine.json}
- * &gt; hardware-aware desktop defaults (zero mobile overhead on desktop).
+ * <p>Precedence: JVM system properties ({@code -Dcrp.engine.*}) &gt; {@code config/crpoptimizerengine.json}
+ * &gt; legacy {@code config/crpengine.json} &gt; hardware-aware desktop defaults (zero mobile overhead on desktop).
  */
 public final class EngineConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -69,8 +69,15 @@ public final class EngineConfig {
     }
 
     public static EngineConfig load(Path gameDir) {
-        Path configFile = gameDir.resolve("config").resolve("crpengine.json");
+        Path configDir = gameDir.resolve("config");
+        Path configFile = configDir.resolve("crpoptimizerengine.json");
+        Path legacyEngineFile = configDir.resolve("crpengine.json");
+        Path legacyPackOptFile = configDir.resolve("crppackoptimizer.json");
         JsonObject json = readOrNull(configFile);
+        if (json == null) {
+            json = readOrNull(legacyEngineFile);
+        }
+        JsonObject legacyPackOpt = json == null ? readOrNull(legacyPackOptFile) : null;
 
         long systemRamMb = detectSystemRamMb();
         long jvmMaxMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L);
@@ -110,7 +117,8 @@ public final class EngineConfig {
 
         boolean streamer = boolProp(
                 "crp.engine.streamerMode",
-                json != null && json.has("streamerMode") && json.get("streamerMode").getAsBoolean());
+                (json != null && json.has("streamerMode") && json.get("streamerMode").getAsBoolean())
+                        || (legacyPackOpt != null && legacyPackOpt.has("streamerMode") && legacyPackOpt.get("streamerMode").getAsBoolean()));
 
         boolean attestation = boolProp(
                 "crp.engine.attestation",
@@ -145,7 +153,7 @@ public final class EngineConfig {
                 cacheBase.resolve("pack-cache"),
                 cacheBase.resolve("shader-cache"));
 
-        if (json == null) {
+        if (json == null || !Files.isRegularFile(configFile)) {
             cfg.writeDefaultIfMissing(configFile);
         }
         return cfg;
