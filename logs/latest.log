@@ -1,0 +1,2 @@
+[01:51:07] [Test worker/INFO]: Streamer Mode: silently suppressed Dynamic FPS throttling in-memory
+[01:51:07] [Test worker/INFO]: Streamer Mode: restored Dynamic FPS throttling state (enabled=true)

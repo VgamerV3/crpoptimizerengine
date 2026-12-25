@@ -17,7 +17,10 @@
     "EntityRendererMixin",
     "ParticleEngineMixin",
     "LivingEntityRendererMixin",
-    "FontMixin"
+    "FontMixin",
+    "PauseScreenMixin",
+    "StreamerFocusMixin",
+    "FramerateLimitTrackerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

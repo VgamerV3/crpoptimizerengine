@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ro.cartierrp.engine.compat.DynamicFpsCompat;
 import ro.cartierrp.engine.config.EngineConfig;
 import ro.cartierrp.engine.net.AttestationHook;
 import ro.cartierrp.engine.net.PackReloadKeepalive;
@@ -36,9 +37,16 @@ public final class CrpEngineClient implements ClientModInitializer {
         RuntimeOptimizer.init(cfg);
         PackReloadKeepalive.start(cfg.keepaliveIntervalMs());
         AttestationHook.register(cfg);
-        RuntimeOptimizer.applyDynamicFpsStreamerSuppressionIfPresent();
+        EngineConfig.registerStreamerModeListener(enabled -> {
+            RuntimeOptimizer.setStreamerModeActive(enabled);
+            DynamicFpsCompat.apply(enabled);
+        });
+        DynamicFpsCompat.apply(cfg.streamerMode());
 
-        ClientTickEvents.END_CLIENT_TICK.register(client -> RuntimeOptimizer.nextFrame());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            RuntimeOptimizer.nextFrame();
+            DynamicFpsCompat.ensureSuppressedIfEnabled();
+        });
 
         LOGGER.info(
                 "CRP Optimizer Engine initialized (mobileLowRam={}, maxAtlasSize={}, workers={}, budgetMiB={}, streamerMode={})",

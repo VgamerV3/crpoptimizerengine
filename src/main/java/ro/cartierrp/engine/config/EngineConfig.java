@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Clean-room runtime configuration for {@code ro.cartierrp.engine}.
@@ -19,9 +21,11 @@ import java.util.Locale;
  */
 public final class EngineConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final CopyOnWriteArrayList<Consumer<Boolean>> STREAMER_LISTENERS = new CopyOnWriteArrayList<>();
 
     public static final int DEFAULT_MOBILE_ATLAS_LIMIT = 4096;
 
+    private final Path configFile;
     private final boolean mobileLowRamMode;
     private final int maxAtlasSize;
     private final int workerThreads;
@@ -29,7 +33,7 @@ public final class EngineConfig {
     private final String rendererBackend;
     private final int shaderCompileBudgetMs;
     private final long keepaliveIntervalMs;
-    private final boolean streamerMode;
+    private volatile boolean streamerMode;
     private final boolean attestationEnabled;
     private final boolean glProgramBinaryCache;
     private final int displayCullDistance;
@@ -39,6 +43,7 @@ public final class EngineConfig {
     private final Path shaderCacheDir;
 
     private EngineConfig(
+            Path configFile,
             boolean mobileLowRamMode,
             int maxAtlasSize,
             int workerThreads,
@@ -54,6 +59,7 @@ public final class EngineConfig {
             long sliceCacheMaxBytes,
             Path packCacheDir,
             Path shaderCacheDir) {
+        this.configFile = configFile;
         this.mobileLowRamMode = mobileLowRamMode;
         this.maxAtlasSize = maxAtlasSize;
         this.workerThreads = workerThreads;
@@ -145,6 +151,7 @@ public final class EngineConfig {
 
         Path cacheBase = resolveCacheRoot(gameDir);
         EngineConfig cfg = new EngineConfig(
+                configFile,
                 mobile,
                 maxAtlas,
                 workers,
@@ -270,6 +277,56 @@ public final class EngineConfig {
         } catch (Throwable ignored) {
         }
         return 0L;
+    }
+
+    public static void registerStreamerModeListener(Consumer<Boolean> listener) {
+        if (listener != null && !STREAMER_LISTENERS.contains(listener)) {
+            STREAMER_LISTENERS.add(listener);
+        }
+    }
+
+    public static void clearStreamerModeListenersForTest() {
+        STREAMER_LISTENERS.clear();
+    }
+
+    public synchronized void setStreamerMode(boolean enabled) {
+        this.streamerMode = enabled;
+        try {
+            JsonObject obj = readOrNull(configFile);
+            if (obj == null) {
+                obj = toJsonObject();
+            }
+            obj.addProperty("streamerMode", enabled);
+            if (configFile.getParent() != null) {
+                Files.createDirectories(configFile.getParent());
+            }
+            Files.writeString(configFile, GSON.toJson(obj), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+        for (Consumer<Boolean> listener : STREAMER_LISTENERS) {
+            try {
+                listener.accept(enabled);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private JsonObject toJsonObject() {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("configVersion", 1);
+        obj.addProperty("mobileLowRamMode", mobileLowRamMode);
+        obj.addProperty("maxAtlasSize", maxAtlasSize);
+        obj.addProperty("workerThreads", workerThreads);
+        obj.addProperty("rendererBackend", rendererBackend);
+        obj.addProperty("shaderCompileBudgetMs", shaderCompileBudgetMs);
+        obj.addProperty("keepaliveIntervalMs", keepaliveIntervalMs);
+        obj.addProperty("streamerMode", streamerMode);
+        obj.addProperty("attestationEnabled", attestationEnabled);
+        obj.addProperty("glProgramBinaryCache", glProgramBinaryCache);
+        obj.addProperty("displayCullDistance", displayCullDistance);
+        obj.addProperty("entityAnimLodDistance", entityAnimLodDistance);
+        obj.addProperty("sliceCacheMaxMb", sliceCacheMaxBytes / (1024L * 1024L));
+        return obj;
     }
 
     public boolean mobileLowRamMode() { return mobileLowRamMode; }
