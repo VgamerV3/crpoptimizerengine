@@ -103,7 +103,10 @@ public final class PackSliceCache {
         }
         try (FileChannel ch = FileChannel.open(sliceFile, StandardOpenOption.READ)) {
             long sz = ch.size();
-            if (sz != meta.uncompressedSize() || sz > Integer.MAX_VALUE) {
+            if (sz <= 0 || sz > Integer.MAX_VALUE) {
+                return null;
+            }
+            if (meta.uncompressedSize() > 0 && sz != meta.uncompressedSize()) {
                 return null;
             }
             byte[] buf = new byte[(int) sz];
@@ -112,6 +115,9 @@ public final class PackSliceCache {
                 if (ch.read(bb) < 0) {
                     return null;
                 }
+            }
+            if (!sha256Hex(buf).equals(sha256)) {
+                return null;
             }
             return buf;
         } catch (IOException ignored) {
@@ -186,7 +192,13 @@ public final class PackSliceCache {
     }
 
     private static String entryKey(PooledZipPackReader.EntryMeta meta) {
-        return meta.name() + "|" + Long.toHexString(meta.crc32()) + "|" + meta.uncompressedSize();
+        return meta.name()
+                + "|"
+                + Long.toHexString(meta.crc32())
+                + "|"
+                + meta.uncompressedSize()
+                + "|"
+                + meta.compressedSize();
     }
 
     private Path slicePath(String sha256) {

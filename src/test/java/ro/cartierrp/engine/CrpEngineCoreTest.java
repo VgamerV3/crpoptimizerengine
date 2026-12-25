@@ -394,6 +394,24 @@ class CrpEngineCoreTest {
         }
     }
 
+    @Test
+    void truncatedEocdCommentThrowsIOException(@TempDir Path tmp) throws Exception {
+        byte[] raw = "ok".getBytes(StandardCharsets.UTF_8);
+        byte[] wm = new byte[64];
+        System.arraycopy("CRP2TRUNC".getBytes(StandardCharsets.US_ASCII), 0, wm, 0, 9);
+        Path z = tmp.resolve("full.zip");
+        writeHardenedTestZip(z, raw, raw, wm, 0);
+        byte[] full = Files.readAllBytes(z);
+        // Truncate trailing 20 bytes so declared comLen=64 has avail=44
+        Path trunc = tmp.resolve("trunc-eocd.zip");
+        Files.write(trunc, java.util.Arrays.copyOf(full, full.length - 20));
+        assertThrows(IOException.class, () -> {
+            try (PooledZipPackReader ignored = PooledZipPackReader.open(trunc, null)) {
+                // expected IOException
+            }
+        });
+    }
+
     private static byte[] deflateRaw(byte[] input) {
         Deflater def = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
         def.setInput(input);

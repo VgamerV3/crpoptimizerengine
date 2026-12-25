@@ -161,10 +161,14 @@ public final class PooledZipPackReader implements Closeable {
         return sigCheck.remaining() == 4 && sigCheck.getInt(0) == SIG_CEN;
     }
 
-    private static byte[] extractEocdComment(ByteBuffer tail, int eocdRelPos, int comLen, int limit) {
+    private static byte[] extractEocdComment(ByteBuffer tail, int eocdRelPos, int comLen, int limit)
+            throws IOException {
         int afterEocd = eocdRelPos + 22;
         int avail = Math.max(0, limit - afterEocd);
-        int take = comLen > 0 ? Math.min(comLen, avail) : avail;
+        if (comLen > 0 && avail < comLen) {
+            throw new IOException("Truncated EOCD comment: declared " + comLen + ", available " + avail);
+        }
+        int take = comLen > 0 ? comLen : avail;
         byte[] comment = new byte[take];
         if (take > 0) {
             ByteBuffer dup = tail.duplicate();
@@ -177,6 +181,7 @@ public final class PooledZipPackReader implements Closeable {
     private static Map<String, EntryMeta> parseCentralDirectory(ByteBuffer cd, int expectedCount, long preamble)
             throws IOException {
         Map<String, EntryMeta> map = new LinkedHashMap<>(Math.max(16, expectedCount));
+        int parsedCount = 0;
         while (cd.remaining() >= 46) {
             int sig = cd.getInt();
             if (sig != SIG_CEN) {
@@ -201,10 +206,18 @@ public final class PooledZipPackReader implements Closeable {
             cd.get(nameBytes);
             cd.position(cd.position() + extraLen + commentLen);
 
+            parsedCount++;
             String name = new String(nameBytes, StandardCharsets.UTF_8);
             if (!name.endsWith("/") && compSize >= 0 && uncompSize >= 0 && uncompSize <= 256L * 1024L * 1024L) {
                 map.put(name, new EntryMeta(name, method, crc, compSize, uncompSize, localOffset));
             }
+        }
+        if (cd.hasRemaining()) {
+            throw new IOException("Truncated central directory (remaining=" + cd.remaining() + ")");
+        }
+        if (expectedCount != 0xFFFF && parsedCount != expectedCount) {
+            throw new IOException(
+                    "Central directory entry count mismatch: expected " + expectedCount + ", got " + parsedCount);
         }
         return map;
     }
@@ -283,6 +296,9 @@ public final class PooledZipPackReader implements Closeable {
             if (compSize > Integer.MAX_VALUE) {
                 throw new IOException("Entry too large: " + meta.name());
             }
+            if (meta.uncompressedSize() > 0 && compSize != meta.uncompressedSize()) {
+                throw new IOException("Stored entry size mismatch for " + meta.name());
+            }
             byte[] out = new byte[(int) compSize];
             ByteBuffer dst = ByteBuffer.wrap(out);
             readFully(channel, dst, dataOffset);
@@ -316,13 +332,22 @@ public final class PooledZipPackReader implements Closeable {
                 int count = slot.inflater.inflate(slot.outBuf);
                 if (count > 0) {
                     baos.write(slot.outBuf, 0, count);
-                } else if (slot.inflater.finished() || slot.inflater.needsDictionary()) {
+                } else if (slot.inflater.finished()) {
                     break;
+                } else if (slot.inflater.needsDictionary()) {
+                    throw new IOException("Encrypted or preset-dictionary deflate stream unsupported for " + meta.name());
                 } else if (remaining <= 0 && slot.inflater.needsInput()) {
                     break;
                 }
             }
-            return baos.toByteArray();
+            if (!slot.inflater.finished()) {
+                throw new IOException("Truncated deflate stream for " + meta.name());
+            }
+            byte[] out = baos.toByteArray();
+            if (meta.uncompressedSize() > 0 && out.length != meta.uncompressedSize()) {
+                throw new IOException("Deflated size mismatch for " + meta.name());
+            }
+            return out;
         } catch (DataFormatException e) {
             throw new IOException("Corrupt deflate stream for " + meta.name(), e);
         } finally {
