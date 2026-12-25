@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "crpengine",
+  "version": "${version}",
+  "name": "Cartier RP Engine",
+  "description": "Clean-room Fabric 26.3 performance, streaming pack/atlas/model/shader engine, and Netty keepalive mod for Cartier RP.",
+  "authors": [
+    "Cartier RP"
+  ],
+  "contact": {
+    "homepage": "https://cartier-rp.com"
+  },
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "ro.cartierrp.engine.CrpEngineClient"
+    ]
+  },
+  "mixins": [
+    "crpengine.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "sodium": "*",
+    "lithium": "*",
+    "ferritecore": "*",
+    "voicechat": "*"
+  }
+}

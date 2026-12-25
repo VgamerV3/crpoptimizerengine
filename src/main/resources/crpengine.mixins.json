@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "ro.cartierrp.engine.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "FilePackResourcesMixin",
+    "SharedZipFileAccessMixin",
+    "SpriteLoaderMixin",
+    "StitcherMixin",
+    "ModelBakeryMixin",
+    "ModelManagerMixin",
+    "GlProgramMixin",
+    "VulkanRenderPipelineMixin",
+    "ClientCommonPacketListenerMixin",
+    "DownloadedPackSourceMixin",
+    "EntityRendererMixin",
+    "ParticleEngineMixin",
+    "LivingEntityRendererMixin",
+    "FontMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
