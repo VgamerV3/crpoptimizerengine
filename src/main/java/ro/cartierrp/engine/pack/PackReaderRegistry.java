@@ -3,14 +3,29 @@ package ro.cartierrp.engine.pack;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Global registry coordinating {@link PooledZipPackReader} and {@link PackSliceCache} instances
- * per archive path so Minecraft's {@code FilePackResources} reads use pooled zero-copy slices.
+ * Global reference-counted registry coordinating {@link PooledZipPackReader} and {@link PackSliceCache}
+ * instances per archive path so Minecraft's {@code FilePackResources} reads use pooled zero-copy slices.
+ *
+ * <p>MC 26.3's {@code FilePackResources$FileResourcesSupplier} creates separate {@code SharedZipFileAccess}
+ * instances for {@code openMetadata()} and {@code openResources()}, and {@code finalize()} also calls
+ * {@code close()}. Reference counting prevents closing/finalizing one access handle from closing a reader
+ * that is still actively in use by another handle.
  */
 public final class PackReaderRegistry {
+    private static final class RefEntry {
+        final PooledZipPackReader reader;
+        final AtomicInteger refs = new AtomicInteger(1);
+
+        RefEntry(PooledZipPackReader reader) {
+            this.reader = reader;
+        }
+    }
+
     private static volatile PackSliceCache sliceCache;
-    private static final ConcurrentHashMap<Path, PooledZipPackReader> OPEN_READERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Path, RefEntry> OPEN_READERS = new ConcurrentHashMap<>();
 
     private PackReaderRegistry() {}
 
@@ -23,31 +38,64 @@ public final class PackReaderRegistry {
             return null;
         }
         Path norm = zipPath.toAbsolutePath().normalize();
-        PooledZipPackReader existing = OPEN_READERS.get(norm);
-        if (existing != null) {
-            return existing;
+        while (true) {
+            RefEntry existing = OPEN_READERS.get(norm);
+            if (existing != null) {
+                while (true) {
+                    int cur = existing.refs.get();
+                    if (cur <= 0 || existing.reader.isClosed()) {
+                        break;
+                    }
+                    if (existing.refs.compareAndSet(cur, cur + 1)) {
+                        return existing.reader;
+                    }
+                }
+                OPEN_READERS.remove(norm, existing);
+                continue;
+            }
+            PooledZipPackReader opened = PooledZipPackReader.open(norm, sliceCache);
+            RefEntry fresh = new RefEntry(opened);
+            RefEntry prev = OPEN_READERS.putIfAbsent(norm, fresh);
+            if (prev == null) {
+                return opened;
+            }
+            try {
+                opened.close();
+            } catch (IOException ignored) {
+            }
         }
-        PooledZipPackReader opened = PooledZipPackReader.open(norm, sliceCache);
-        PooledZipPackReader prev = OPEN_READERS.putIfAbsent(norm, opened);
-        if (prev != null) {
-            opened.close();
-            return prev;
-        }
-        return opened;
     }
 
     public static void release(Path zipPath) {
+        release(zipPath, null);
+    }
+
+    public static void release(Path zipPath, PooledZipPackReader expectedReader) {
         if (zipPath == null) {
             return;
         }
         Path norm = zipPath.toAbsolutePath().normalize();
-        PooledZipPackReader reader = OPEN_READERS.remove(norm);
-        if (reader != null) {
+        RefEntry entry = OPEN_READERS.get(norm);
+        if (entry == null) {
+            return;
+        }
+        if (expectedReader != null && entry.reader != expectedReader) {
+            return;
+        }
+        int remaining = entry.refs.decrementAndGet();
+        if (remaining > 0) {
+            return;
+        }
+        if (remaining < 0) {
+            entry.refs.set(0);
+            return;
+        }
+        if (OPEN_READERS.remove(norm, entry)) {
             if (sliceCache != null) {
-                sliceCache.flushIndex(reader.packArchiveKey());
+                sliceCache.flushIndex(entry.reader.packArchiveKey());
             }
             try {
-                reader.close();
+                entry.reader.close();
             } catch (IOException ignored) {
             }
         }

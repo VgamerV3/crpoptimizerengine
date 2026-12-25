@@ -241,6 +241,27 @@ class CrpEngineCoreTest {
     }
 
     @Test
+    void glProgramBinaryCacheDefaultsToDisabled() throws IOException {
+        Path tmpDir = Files.createTempDirectory("crpengine-cfg-test");
+        try {
+            EngineConfig cfg = EngineConfig.load(tmpDir);
+            assertFalse(cfg.glProgramBinaryCache());
+            AdaptiveShaderCompiler.init(cfg);
+            assertFalse(AdaptiveShaderCompiler.isProgramBinaryCacheEnabled());
+            assertFalse(AdaptiveShaderCompiler.tryLoadGlProgramBinary(1, "terrain", "src"));
+        } finally {
+            try (var walk = Files.walk(tmpDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try {
+                        Files.deleteIfExists(p);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    @Test
     void runtimeOptimizerAndKeepaliveBehaveDeterministically() {
         RuntimeOptimizer.setStreamerModeActive(true);
         assertTrue(RuntimeOptimizer.isStreamerModeActive());

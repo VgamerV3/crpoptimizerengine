@@ -1,6 +1,7 @@
 package ro.cartierrp.engine.mixin;
 
 import com.google.common.collect.Sets;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.Set;
@@ -16,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import ro.cartierrp.engine.CrpEngineClient;
 import ro.cartierrp.engine.pack.PooledZipPackReader;
 import ro.cartierrp.engine.pack.SharedZipFileAccessBridge;
 
@@ -46,11 +48,50 @@ public abstract class FilePackResourcesMixin {
         try {
             Object access = CRPE_ZIP_ACCESS_FIELD.get(this);
             if (access instanceof SharedZipFileAccessBridge bridge) {
-                return bridge.crpengine$getPooledReader();
+                PooledZipPackReader r = bridge.crpengine$getPooledReader();
+                return (r != null && !r.isClosed()) ? r : null;
             }
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    @Unique
+    private java.io.File crpengine$file() {
+        if (CRPE_ZIP_ACCESS_FIELD == null) {
+            return null;
+        }
+        try {
+            Object access = CRPE_ZIP_ACCESS_FIELD.get(this);
+            if (access instanceof SharedZipFileAccessBridge bridge) {
+                return bridge.crpengine$getFile();
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Unique
+    private InputStream crpengine$openFallback(String fullPath, PooledZipPackReader reader, IOException cause)
+            throws IOException {
+        java.io.File f = crpengine$file();
+        CrpEngineClient.LOGGER.warn(
+                "Pooled reader error on {} ({}), falling back to ZipFile for {}",
+                f,
+                cause.toString(),
+                fullPath);
+        if (f != null) {
+            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(f)) {
+                java.util.zip.ZipEntry ze = zf.getEntry(fullPath);
+                if (ze == null) {
+                    throw cause;
+                }
+                try (InputStream in = zf.getInputStream(ze)) {
+                    return new java.io.ByteArrayInputStream(in.readAllBytes());
+                }
+            }
+        }
+        throw cause;
     }
 
     @Inject(
@@ -64,7 +105,13 @@ public abstract class FilePackResourcesMixin {
         }
         String fullPath = this.addPrefix(path);
         if (reader.contains(fullPath)) {
-            cir.setReturnValue(() -> reader.openStream(fullPath));
+            cir.setReturnValue(() -> {
+                try {
+                    return reader.openStream(fullPath);
+                } catch (IOException e) {
+                    return crpengine$openFallback(fullPath, reader, e);
+                }
+            });
         } else {
             cir.setReturnValue(null);
         }
@@ -76,15 +123,19 @@ public abstract class FilePackResourcesMixin {
         if (reader == null) {
             return;
         }
-        Set<String> out = Sets.newHashSet();
-        String prefix = this.addPrefix(type.getDirectory() + "/");
-        for (String name : reader.entryNames()) {
-            String ns = FilePackResources.extractNamespace(prefix, name);
-            if (!ns.isEmpty() && Identifier.isValidNamespace(ns)) {
-                out.add(ns);
+        try {
+            Set<String> out = Sets.newHashSet();
+            String prefix = this.addPrefix(type.getDirectory() + "/");
+            for (String name : reader.entryNames()) {
+                String ns = FilePackResources.extractNamespace(prefix, name);
+                if (!ns.isEmpty() && Identifier.isValidNamespace(ns)) {
+                    out.add(ns);
+                }
             }
+            cir.setReturnValue(out);
+        } catch (Throwable t) {
+            CrpEngineClient.LOGGER.warn("Pooled getNamespaces failed, falling back to vanilla: {}", t.toString());
         }
-        cir.setReturnValue(out);
     }
 
     @Inject(method = "listResources", at = @At("HEAD"), cancellable = true)
@@ -98,19 +149,29 @@ public abstract class FilePackResourcesMixin {
         if (reader == null) {
             return;
         }
-        String rootPrefix = this.addPrefix(type.getDirectory() + "/" + namespace + "/");
-        String normalizedDir = directory == null ? "" : directory.replaceAll("^/+|/+$", "");
-        String searchPrefix = normalizedDir.isEmpty() ? rootPrefix : rootPrefix + normalizedDir + "/";
-        for (String name : reader.entryNames()) {
-            if (!name.startsWith(searchPrefix) || name.endsWith("/")) {
-                continue;
+        try {
+            String rootPrefix = this.addPrefix(type.getDirectory() + "/" + namespace + "/");
+            String normalizedDir = directory == null ? "" : directory.replaceAll("^/+|/+$", "");
+            String searchPrefix = normalizedDir.isEmpty() ? rootPrefix : rootPrefix + normalizedDir + "/";
+            for (String name : reader.entryNames()) {
+                if (!name.startsWith(searchPrefix) || name.endsWith("/")) {
+                    continue;
+                }
+                String rel = name.substring(rootPrefix.length());
+                Identifier id = Identifier.tryBuild(namespace, rel);
+                if (id != null) {
+                    output.accept(id, () -> {
+                        try {
+                            return reader.openStream(name);
+                        } catch (IOException e) {
+                            return crpengine$openFallback(name, reader, e);
+                        }
+                    });
+                }
             }
-            String rel = name.substring(rootPrefix.length());
-            Identifier id = Identifier.tryBuild(namespace, rel);
-            if (id != null) {
-                output.accept(id, () -> reader.openStream(name));
-            }
+            ci.cancel();
+        } catch (Throwable t) {
+            CrpEngineClient.LOGGER.warn("Pooled listResources failed, falling back to vanilla: {}", t.toString());
         }
-        ci.cancel();
     }
 }

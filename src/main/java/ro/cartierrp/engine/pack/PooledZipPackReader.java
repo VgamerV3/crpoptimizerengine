@@ -251,6 +251,10 @@ public final class PooledZipPackReader implements Closeable {
         return zipPath;
     }
 
+    public boolean isClosed() {
+        return closed;
+    }
+
     public InputStream openStream(String name) throws IOException {
         byte[] data = readBytes(name);
         return data == null ? null : new ByteArrayInputStream(data);

@@ -104,12 +104,17 @@ public final class AdaptiveShaderCompiler {
         return sha256Short((driverSig == null ? "unknown" : driverSig) + "|" + label + "|" + shaderSignature);
     }
 
+    public static boolean isProgramBinaryCacheEnabled() {
+        return config != null && config.glProgramBinaryCache();
+    }
+
     /**
      * Attempts to load a cached GL program binary into {@code programId}. Returns {@code true} only if
-     * {@code glProgramBinary} succeeds and {@code GL_LINK_STATUS == GL_TRUE}.
+     * {@code glProgramBinaryCache} is explicitly enabled, {@code glProgramBinary} succeeds, and
+     * {@code GL_LINK_STATUS == GL_TRUE}.
      */
     public static boolean tryLoadGlProgramBinary(int programId, String label, String shaderSignature) {
-        if (glCacheDir == null || !checkGlBinaryCapability()) {
+        if (!isProgramBinaryCacheEnabled() || glCacheDir == null || !checkGlBinaryCapability()) {
             return false;
         }
         String key = cacheKey(driverSignature, label, shaderSignature);
@@ -143,9 +148,9 @@ public final class AdaptiveShaderCompiler {
         return false;
     }
 
-    /** Saves a linked GL program binary to disk cache for warm restarts. */
+    /** Saves a linked GL program binary to disk cache for warm restarts when explicitly enabled. */
     public static void saveGlProgramBinary(int programId, String label, String shaderSignature) {
-        if (glCacheDir == null || !checkGlBinaryCapability()) {
+        if (!isProgramBinaryCacheEnabled() || glCacheDir == null || !checkGlBinaryCapability()) {
             return;
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {

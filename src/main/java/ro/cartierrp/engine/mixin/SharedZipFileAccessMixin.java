@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import ro.cartierrp.engine.CrpEngineClient;
 import ro.cartierrp.engine.pack.PackReaderRegistry;
 import ro.cartierrp.engine.pack.PooledZipPackReader;
 import ro.cartierrp.engine.pack.SharedZipFileAccessBridge;
@@ -25,9 +26,12 @@ public abstract class SharedZipFileAccessMixin implements SharedZipFileAccessBri
     @Unique
     private boolean crpengine$pooledFailed;
 
+    @Unique
+    private boolean crpengine$released;
+
     @Override
     public PooledZipPackReader crpengine$getPooledReader() {
-        if (crpengine$pooledFailed) {
+        if (crpengine$pooledFailed || crpengine$released) {
             return null;
         }
         if (crpengine$pooled == null && this.file != null) {
@@ -35,6 +39,8 @@ public abstract class SharedZipFileAccessMixin implements SharedZipFileAccessBri
                 crpengine$pooled = PackReaderRegistry.acquire(this.file.toPath());
             } catch (IOException e) {
                 crpengine$pooledFailed = true;
+                CrpEngineClient.LOGGER.warn(
+                        "Falling back to vanilla ZipFile for pack {}: {}", this.file, e.toString());
             }
         }
         return crpengine$pooled;
@@ -47,9 +53,14 @@ public abstract class SharedZipFileAccessMixin implements SharedZipFileAccessBri
 
     @Inject(method = "close", at = @At("HEAD"))
     private void crpengine$onClose(CallbackInfo ci) {
-        if (crpengine$pooled != null && this.file != null) {
-            PackReaderRegistry.release(this.file.toPath());
-            crpengine$pooled = null;
+        if (crpengine$released) {
+            return;
+        }
+        crpengine$released = true;
+        PooledZipPackReader reader = crpengine$pooled;
+        crpengine$pooled = null;
+        if (reader != null && this.file != null) {
+            PackReaderRegistry.release(this.file.toPath(), reader);
         }
     }
 }

@@ -31,6 +31,7 @@ public final class EngineConfig {
     private final long keepaliveIntervalMs;
     private final boolean streamerMode;
     private final boolean attestationEnabled;
+    private final boolean glProgramBinaryCache;
     private final int displayCullDistance;
     private final int entityAnimLodDistance;
     private final long sliceCacheMaxBytes;
@@ -47,6 +48,7 @@ public final class EngineConfig {
             long keepaliveIntervalMs,
             boolean streamerMode,
             boolean attestationEnabled,
+            boolean glProgramBinaryCache,
             int displayCullDistance,
             int entityAnimLodDistance,
             long sliceCacheMaxBytes,
@@ -61,6 +63,7 @@ public final class EngineConfig {
         this.keepaliveIntervalMs = keepaliveIntervalMs;
         this.streamerMode = streamerMode;
         this.attestationEnabled = attestationEnabled;
+        this.glProgramBinaryCache = glProgramBinaryCache;
         this.displayCullDistance = displayCullDistance;
         this.entityAnimLodDistance = entityAnimLodDistance;
         this.sliceCacheMaxBytes = sliceCacheMaxBytes;
@@ -124,6 +127,10 @@ public final class EngineConfig {
                 "crp.engine.attestation",
                 json == null || !json.has("attestationEnabled") || json.get("attestationEnabled").getAsBoolean());
 
+        boolean glProgramBinaryCache = boolProp(
+                "crp.engine.glProgramBinaryCache",
+                json != null && json.has("glProgramBinaryCache") && json.get("glProgramBinaryCache").getAsBoolean());
+
         int displayCullDist = json != null && json.has("displayCullDistance")
                 ? Math.max(24, Math.min(256, json.get("displayCullDistance").getAsInt()))
                 : (mobile ? 48 : 80);
@@ -147,6 +154,7 @@ public final class EngineConfig {
                 keepaliveMs,
                 streamer,
                 attestation,
+                glProgramBinaryCache,
                 displayCullDist,
                 animLodDist,
                 sliceCacheMb * 1024L * 1024L,
@@ -204,6 +212,7 @@ public final class EngineConfig {
             obj.addProperty("keepaliveIntervalMs", keepaliveIntervalMs);
             obj.addProperty("streamerMode", streamerMode);
             obj.addProperty("attestationEnabled", attestationEnabled);
+            obj.addProperty("glProgramBinaryCache", glProgramBinaryCache);
             obj.addProperty("displayCullDistance", displayCullDistance);
             obj.addProperty("entityAnimLodDistance", entityAnimLodDistance);
             obj.addProperty("sliceCacheMaxMb", sliceCacheMaxBytes / (1024L * 1024L));
@@ -272,6 +281,7 @@ public final class EngineConfig {
     public long keepaliveIntervalMs() { return keepaliveIntervalMs; }
     public boolean streamerMode() { return streamerMode; }
     public boolean attestationEnabled() { return attestationEnabled; }
+    public boolean glProgramBinaryCache() { return glProgramBinaryCache; }
     public int displayCullDistance() { return displayCullDistance; }
     public int entityAnimLodDistance() { return entityAnimLodDistance; }
     public long sliceCacheMaxBytes() { return sliceCacheMaxBytes; }

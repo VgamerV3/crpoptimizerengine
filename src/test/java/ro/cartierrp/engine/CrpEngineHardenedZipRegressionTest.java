@@ -82,6 +82,34 @@ class CrpEngineHardenedZipRegressionTest {
         });
     }
 
+    @Test
+    void registryReferenceCountKeepsReaderAliveUntilFinalRelease(@TempDir Path tmp) throws Exception {
+        byte[] payload = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+        Path zipPath = tmp.resolve("refcount-pack.zip");
+        Files.write(zipPath, buildZip("assets/cartier/test.json", payload, new byte[0], false, false));
+
+        ro.cartierrp.engine.pack.PackReaderRegistry.init(tmp.resolve("cache"), 16L * 1024L * 1024L);
+        PooledZipPackReader metaHandle = ro.cartierrp.engine.pack.PackReaderRegistry.acquire(zipPath);
+        PooledZipPackReader resHandle = ro.cartierrp.engine.pack.PackReaderRegistry.acquire(zipPath);
+        assertSame(metaHandle, resHandle, "Handles for the same archive must share one PooledZipPackReader");
+
+        // Closing the metadata handle must NOT close the active resources handle.
+        ro.cartierrp.engine.pack.PackReaderRegistry.release(zipPath, metaHandle);
+        assertFalse(resHandle.isClosed(), "Reader must remain open while second handle holds a ref");
+        assertArrayEquals(payload, resHandle.readBytes("assets/cartier/test.json"));
+
+        // Releasing the final handle closes the reader cleanly.
+        ro.cartierrp.engine.pack.PackReaderRegistry.release(zipPath, resHandle);
+        assertTrue(resHandle.isClosed(), "Reader must close once all refs are released");
+
+        // Re-acquiring after close must transparently open a fresh working reader.
+        PooledZipPackReader reopened = ro.cartierrp.engine.pack.PackReaderRegistry.acquire(zipPath);
+        assertNotSame(resHandle, reopened);
+        assertFalse(reopened.isClosed());
+        assertArrayEquals(payload, reopened.readBytes("assets/cartier/test.json"));
+        ro.cartierrp.engine.pack.PackReaderRegistry.release(zipPath, reopened);
+    }
+
     private static byte[] buildZip(
             String name, byte[] raw, byte[] comment, boolean scrubCenCrcAndUncompSize, boolean truncateDeflate)
             throws IOException {

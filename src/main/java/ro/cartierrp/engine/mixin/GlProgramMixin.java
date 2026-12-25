@@ -24,6 +24,9 @@ public abstract class GlProgramMixin {
     private static void crpengine$tryLoadCachedOrPace(
             List<GlShaderModule> shaders, String debugLabel, CallbackInfoReturnable<GlProgram> cir) {
         AdaptiveShaderCompiler.paceFrameBudget();
+        if (!AdaptiveShaderCompiler.isProgramBinaryCacheEnabled()) {
+            return;
+        }
         String sig = crpengine$shaderSignature(shaders);
         int progId = GlStateManager.glCreateProgram();
         if (progId > 0) {
@@ -38,6 +41,9 @@ public abstract class GlProgramMixin {
     @Inject(method = "link", at = @At("RETURN"))
     private static void crpengine$saveBinaryOnLink(
             List<GlShaderModule> shaders, String debugLabel, CallbackInfoReturnable<GlProgram> cir) {
+        if (!AdaptiveShaderCompiler.isProgramBinaryCacheEnabled()) {
+            return;
+        }
         GlProgram linked = cir.getReturnValue();
         if (linked != null) {
             String sig = crpengine$shaderSignature(shaders);
