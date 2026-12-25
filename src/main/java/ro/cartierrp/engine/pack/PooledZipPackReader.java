@@ -104,7 +104,7 @@ public final class PooledZipPackReader implements Closeable {
             readFully(ch, cdBuf, eocd.cdOffset);
             cdBuf.flip();
 
-            Map<String, EntryMeta> parsed = parseCentralDirectory(cdBuf, eocd.entryCount);
+            Map<String, EntryMeta> parsed = parseCentralDirectory(cdBuf, eocd.entryCount, eocd.preamble);
             String archiveKey = PackSliceCache.computeArchiveFingerprint(zipPath, size, comment);
             if (sliceCache != null) {
                 sliceCache.registerArchiveIndex(archiveKey, parsed);
@@ -121,7 +121,7 @@ public final class PooledZipPackReader implements Closeable {
         }
     }
 
-    private record EocdInfo(long cdOffset, long cdSize, int entryCount, byte[] comment) {}
+    private record EocdInfo(long cdOffset, long cdSize, long preamble, int entryCount, byte[] comment) {}
 
     private static EocdInfo locateEocd(FileChannel ch, ByteBuffer tail, long tailStart, long fileSize)
             throws IOException {
@@ -130,35 +130,52 @@ public final class PooledZipPackReader implements Closeable {
             if (tail.getInt(pos) != SIG_EOCD) {
                 continue;
             }
-            int diskNum = tail.getShort(pos + 4) & 0xFFFF;
-            int cdDisk = tail.getShort(pos + 6) & 0xFFFF;
             int count = tail.getShort(pos + 10) & 0xFFFF;
             long cdSize = tail.getInt(pos + 12) & 0xFFFFFFFFL;
             long cdOff = tail.getInt(pos + 16) & 0xFFFFFFFFL;
             int comLen = tail.getShort(pos + 20) & 0xFFFF;
-            if (diskNum != 0 || cdDisk != 0) {
+            long eocdFilePos = tailStart + pos;
+            if (cdSize <= 0 || cdSize > eocdFilePos) {
                 continue;
             }
-            if (cdOff + cdSize <= tailStart + pos && cdOff + cdSize + 4 <= fileSize) {
-                ByteBuffer sigCheck = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-                readFully(ch, sigCheck, cdOff);
-                sigCheck.flip();
-                if (sigCheck.remaining() == 4 && sigCheck.getInt(0) == SIG_CEN) {
-                    int availCom = Math.min(comLen, limit - (pos + 22));
-                    byte[] comment = new byte[availCom];
-                    if (availCom > 0) {
-                        ByteBuffer dup = tail.duplicate();
-                        dup.position(pos + 22);
-                        dup.get(comment, 0, availCom);
-                    }
-                    return new EocdInfo(cdOff, cdSize, count, comment);
-                }
+            // Prefer exact EOCD-anchored CEN (handles HardenedZip v2.1 preambles where realCdOff = eocdFilePos - cdSize).
+            long realCdOff = eocdFilePos - cdSize;
+            long preamble = realCdOff - cdOff;
+            if (preamble >= 0 && hasCenSignature(ch, realCdOff)) {
+                byte[] comment = extractEocdComment(tail, pos, comLen, limit);
+                return new EocdInfo(realCdOff, cdSize, preamble, count, comment);
+            }
+            // Fallback for standard/trailing-gap ZIPs where cdOff points directly to SIG_CEN.
+            if (cdOff + cdSize <= eocdFilePos && hasCenSignature(ch, cdOff)) {
+                byte[] comment = extractEocdComment(tail, pos, comLen, limit);
+                return new EocdInfo(cdOff, cdSize, 0L, count, comment);
             }
         }
         throw new IOException("EOCD signature not found");
     }
 
-    private static Map<String, EntryMeta> parseCentralDirectory(ByteBuffer cd, int expectedCount) throws IOException {
+    private static boolean hasCenSignature(FileChannel ch, long offset) throws IOException {
+        ByteBuffer sigCheck = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+        readFully(ch, sigCheck, offset);
+        sigCheck.flip();
+        return sigCheck.remaining() == 4 && sigCheck.getInt(0) == SIG_CEN;
+    }
+
+    private static byte[] extractEocdComment(ByteBuffer tail, int eocdRelPos, int comLen, int limit) {
+        int afterEocd = eocdRelPos + 22;
+        int avail = Math.max(0, limit - afterEocd);
+        int take = comLen > 0 ? Math.min(comLen, avail) : avail;
+        byte[] comment = new byte[take];
+        if (take > 0) {
+            ByteBuffer dup = tail.duplicate();
+            dup.position(afterEocd);
+            dup.get(comment, 0, take);
+        }
+        return comment;
+    }
+
+    private static Map<String, EntryMeta> parseCentralDirectory(ByteBuffer cd, int expectedCount, long preamble)
+            throws IOException {
         Map<String, EntryMeta> map = new LinkedHashMap<>(Math.max(16, expectedCount));
         while (cd.remaining() >= 46) {
             int sig = cd.getInt();
@@ -175,7 +192,7 @@ public final class PooledZipPackReader implements Closeable {
             int extraLen = cd.getShort() & 0xFFFF;
             int commentLen = cd.getShort() & 0xFFFF;
             cd.position(cd.position() + 8); // diskStart, intAttr, extAttr
-            long localOffset = cd.getInt() & 0xFFFFFFFFL;
+            long localOffset = (cd.getInt() & 0xFFFFFFFFL) + preamble;
 
             if (cd.remaining() < nameLen + extraLen + commentLen) {
                 throw new IOException("Truncated CEN entry");

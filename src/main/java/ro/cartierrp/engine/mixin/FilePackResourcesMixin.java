@@ -62,8 +62,9 @@ public abstract class FilePackResourcesMixin {
         if (reader == null) {
             return;
         }
-        if (reader.contains(path)) {
-            cir.setReturnValue(() -> reader.openStream(path));
+        String fullPath = this.addPrefix(path);
+        if (reader.contains(fullPath)) {
+            cir.setReturnValue(() -> reader.openStream(fullPath));
         } else {
             cir.setReturnValue(null);
         }
@@ -98,7 +99,8 @@ public abstract class FilePackResourcesMixin {
             return;
         }
         String rootPrefix = this.addPrefix(type.getDirectory() + "/" + namespace + "/");
-        String searchPrefix = rootPrefix + directory + "/";
+        String normalizedDir = directory == null ? "" : directory.replaceAll("^/+|/+$", "");
+        String searchPrefix = normalizedDir.isEmpty() ? rootPrefix : rootPrefix + normalizedDir + "/";
         for (String name : reader.entryNames()) {
             if (!name.startsWith(searchPrefix) || name.endsWith("/")) {
                 continue;

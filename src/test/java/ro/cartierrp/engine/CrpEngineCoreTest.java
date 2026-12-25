@@ -314,6 +314,86 @@ class CrpEngineCoreTest {
         Files.write(out, buf.toByteArray());
     }
 
+    @Test
+    void hardenedZipV21WithPreambleNonZeroDiskAndTrailingBytesParsesCleanly(@TempDir Path tmp) throws Exception {
+        byte[] payload = "{\"atlas\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] deflated = deflateRaw(payload);
+        CRC32 crc = new CRC32();
+        crc.update(payload);
+
+        byte[] preamble = new byte[3876];
+        for (int i = 0; i < preamble.length; i++) {
+            preamble[i] = (byte) (i * 31 + 7);
+        }
+        byte[] name = "o0/assets/minecraft/atlases/blocks.json".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream zipBody = new ByteArrayOutputStream();
+        ByteBuffer lfh = ByteBuffer.allocate(30 + name.length).order(ByteOrder.LITTLE_ENDIAN);
+        lfh.putInt(0x04034B50);
+        lfh.putShort((short) 99);
+        lfh.putShort((short) 0);
+        lfh.putShort((short) 8);
+        lfh.putShort((short) 0);
+        lfh.putShort((short) 0);
+        lfh.putInt((int) crc.getValue());
+        lfh.putInt(deflated.length);
+        lfh.putInt(payload.length);
+        lfh.putShort((short) name.length);
+        lfh.putShort((short) 0);
+        lfh.put(name);
+        zipBody.write(lfh.array());
+        zipBody.write(deflated);
+
+        int cdOffsetRelative = zipBody.size();
+        ByteBuffer cen = ByteBuffer.allocate(46 + name.length).order(ByteOrder.LITTLE_ENDIAN);
+        cen.putInt(0x02014B50);
+        cen.putShort((short) 20);
+        cen.putShort((short) 99);
+        cen.putShort((short) 0);
+        cen.putShort((short) 8);
+        cen.putShort((short) 0);
+        cen.putShort((short) 0);
+        cen.putInt((int) crc.getValue());
+        cen.putInt(deflated.length);
+        cen.putInt(payload.length);
+        cen.putShort((short) name.length);
+        cen.putShort((short) 0);
+        cen.putShort((short) 0);
+        cen.putShort((short) 0);
+        cen.putShort((short) 0);
+        cen.putInt(0);
+        cen.putInt(0); // relative local header offset 0 -> shifted by preamble=3876
+        cen.put(name);
+        zipBody.write(cen.array());
+        int cdSize = zipBody.size() - cdOffsetRelative;
+
+        byte[] trailing = new byte[86];
+        System.arraycopy("CRP2TRAIL".getBytes(StandardCharsets.US_ASCII), 0, trailing, 0, 9);
+        ByteBuffer eocd = ByteBuffer.allocate(22 + trailing.length).order(ByteOrder.LITTLE_ENDIAN);
+        eocd.putInt(0x06054B50);
+        eocd.putShort((short) 1); // HardenedZip v2.1 decoy diskNum=1
+        eocd.putShort((short) 1); // decoy cdDisk=1
+        eocd.putShort((short) 1);
+        eocd.putShort((short) 1);
+        eocd.putInt(cdSize);
+        eocd.putInt(cdOffsetRelative); // unadjusted cdOff (preamble=3876)
+        eocd.putShort((short) 0); // comLen=0 with 86 trailing watermark bytes
+        eocd.put(trailing);
+        zipBody.write(eocd.array());
+
+        ByteArrayOutputStream full = new ByteArrayOutputStream(preamble.length + zipBody.size());
+        full.write(preamble);
+        full.write(zipBody.toByteArray());
+        Path z = tmp.resolve("hardened-v21.zip");
+        Files.write(z, full.toByteArray());
+
+        PackSliceCache cache = new PackSliceCache(tmp.resolve("cache"), 16L * 1024L * 1024L);
+        try (PooledZipPackReader r = PooledZipPackReader.open(z, cache)) {
+            assertArrayEquals(trailing, r.eocdComment());
+            assertTrue(r.contains("o0/assets/minecraft/atlases/blocks.json"));
+            assertArrayEquals(payload, r.readBytes("o0/assets/minecraft/atlases/blocks.json"));
+        }
+    }
+
     private static byte[] deflateRaw(byte[] input) {
         Deflater def = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
         def.setInput(input);
